@@ -1,0 +1,93 @@
+{
+  "theme": "Light",
+  "archetype": "6 (Vibrant Play)",
+  "design_philosophy": "Whimsical, colorful, and engaging. The UI must feel like a casual browser game rather than a SaaS product. Use large tactile buttons, bright saturated colors, playful micro-interactions, and immersive backgrounds. The language must strictly be German (Nur Deutsch).",
+  "colors": {
+    "primary": "#0ea5e9",
+    "primary_hover": "#0284c7",
+    "secondary": "#fbbf24",
+    "secondary_hover": "#f59e0b",
+    "accent": "#ec4899",
+    "background": "#f0f9ff",
+    "surface": "#ffffff",
+    "surface_glass": "rgba(255, 255, 255, 0.85)",
+    "text_primary": "#0f172a",
+    "text_secondary": "#475569",
+    "success": "#22c55e",
+    "warning": "#eab308",
+    "danger": "#ef4444"
+  },
+  "typography": {
+    "heading_font": "Fredoka",
+    "body_font": "Nunito",
+    "rules": [
+      "Use tracking-tight for headings.",
+      "Never use Inter for headings.",
+      "Use text-4xl to text-6xl for main titles (e.g., Fleecys, Registrierung).",
+      "Ensure playful font styling with heavy weights for titles (font-black or font-bold)."
+    ]
+  },
+  "spacing_and_layout": {
+    "general": "Generous spacing. p-6 to p-8 inside cards to allow the content to breathe.",
+    "border_radius": "rounded-3xl for cards, rounded-full for main action buttons.",
+    "grid_strategy": "Use the 'Bento' Grid for the dashboard (Galerie, Pflege, Zucht) to make it visually interesting and asymmetrical."
+  },
+  "surfaces": {
+    "cards": "White background with a soft but large shadow (shadow-xl or custom jelly shadow), rounded-3xl, 2px border matching the primary color or a subtle border-slate-200. Alternatively, use Glassmorphism (backdrop-blur-xl bg-white/70) when overlaid on the game background.",
+    "buttons": "Tactile 'jelly' buttons. Bright background, white text, inner shadow or bottom border to look 3D. hover:scale-105 transition-transform duration-200 bouncy."
+  },
+  "components": {
+    "navigation": "Top bar (Glassmorphism) with User Level, Currency (Taler), and settings. Side menu or bottom bar for Mobile navigation.",
+    "buttons": "Shadcn buttons heavily modified to be pill-shaped (rounded-full) and chunky (h-12 or h-14) to feel like a game interface.",
+    "dialogs": "Shadcn Dialog for Breeding Results (Zuchtergebnis) and Registration.",
+    "forms": "Large, friendly inputs. rounded-2xl, focus:ring-4 focus:ring-sky-300."
+  },
+  "key_features_guidelines": {
+    "registration_login": "Landing page with the magical hero background. Center modal with Glassmorphism for login/registration forms.",
+    "dashboard_grundbesitzverwaltung": "A bento grid layout displaying the user's estate. Cards for 'Meine Fleecys', 'Zuchtstation', 'Community', 'Inventar'.",
+    "fleecy_zucht": "A dedicated view with two slots to select parent Fleecys. A large 'Züchten' (Breed) button. Use an animation (e.g., merging or glowing) leading to an Egg Hatching dialog.",
+    "fleecy_pflege": "A view showing individual Fleecy stats (Hunger, Sauberkeit, Laune). Include action buttons for Füttern (Feed), Streicheln (Pet), Säubern (Clean).",
+    "community": "List of active players, recent activities (e.g., 'Spieler X hat ein neues Fleecy gezüchtet!')."
+  },
+  "animation_and_motion": {
+    "hover": "Scale up (scale-105) and slight rotation (rotate-1) on cards.",
+    "page_transition": "Fade and slide up using framer-motion.",
+    "success_actions": "Confetti or particle burst on successful breed or level up."
+  },
+  "media": {
+    "image_urls": [
+      {
+        "url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/d8fa34b8130b11e3530f6567d3b765ad40d0e84ae41ac3f5cf029cd1f1ed15fd.png",
+        "category": "hero_background",
+        "description": "Whimsical colorful fantasy landscape for a browser game background. Use as the main background for the landing page or as the estate (Grundbesitz) backdrop."
+      },
+      {
+        "url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/390fcbb0ded7acd0a7eccaef2d9bfe3811c40a051bcd4fc0d105e49bbd3d6506.png",
+        "category": "fleecy_character_1",
+        "description": "Cyan and yellow Fleecy. Use in the Fleecy-Galerie or as a parent in the Zucht (Breeding) interface."
+      },
+      {
+        "url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/b50692ef866cc06e81f6ee71275f39b775190b6bfe68c12e213d7f864ebac392.png",
+        "category": "fleecy_character_2",
+        "description": "Pink and purple Fleecy. Use in the Fleecy-Galerie, Pflege view, or as a parent in the Zucht interface."
+      },
+      {
+        "url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/ed7d10cc45c40c072c62034401fefe47cd144b90531ea1e15d612dd3fce2ceb7.png",
+        "category": "fleecy_egg",
+        "description": "Hatching Fleecy Egg. Use this image in the Zucht (Breeding) dialog when a new Fleecy is successfully bred."
+      }
+    ]
+  },
+  "testing": {
+    "guidelines": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case, role-based format (e.g., data-testid='login-submit-button', data-testid='breed-action-button', data-testid='fleecy-care-feed-button')."
+  },
+  "instructions_to_main_agent": [
+    "Strictly use the German language for all UI elements, placeholders, and texts as requested ('Nur Deutsch').",
+    "Focus heavily on the visual engagement: this is a game, not a B2B SaaS tool. Over-index on colors, roundness, and playful bounce animations.",
+    "Implement the 'Fleecys' UI sections as requested: Registrierung/Login, Zucht, Grundbesitzverwaltung, Community, Galerie, and Pflege.",
+    "Use framer-motion for playful entrance animations (scaleUp, bounce).",
+    "Use the provided media URLs for the characters and backgrounds; do NOT use generic placeholder images.",
+    "Set up Tailwind configurations with custom font families 'Fredoka' and 'Nunito'.",
+    "You must write standard Javascript (.js / .jsx) files. Do NOT use TypeScript (.tsx). Use prop-types if type checking is desired."
+  ]
+}
