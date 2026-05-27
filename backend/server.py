@@ -1,89 +1,456 @@
-from fastapi import FastAPI, APIRouter
 from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
-import logging
 from pathlib import Path
-from pydantic import BaseModel, Field, ConfigDict
-from typing import List
-import uuid
-from datetime import datetime, timezone
-
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
+
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from fastapi.responses import JSONResponse
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel, Field, EmailStr, ConfigDict
+from typing import List, Optional, Dict, Any
+from datetime import datetime, timezone, timedelta
+from bson import ObjectId
+import os
+import logging
+import bcrypt
+import jwt
+import secrets
+import base64
+from emergentintegrations.llm.openai.image_generation import OpenAIImageGeneration
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Create the main app without a prefix
 app = FastAPI()
-
-# Create a router with the /api prefix
 api_router = APIRouter(prefix="/api")
 
+JWT_ALGORITHM = "HS256"
 
-# Define Models
-class StatusCheck(BaseModel):
-    model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
+# Auth helpers
+def get_jwt_secret() -> str:
+    return os.environ["JWT_SECRET"]
+
+def hash_password(password: str) -> str:
+    salt = bcrypt.gensalt()
+    hashed = bcrypt.hashpw(password.encode("utf-8"), salt)
+    return hashed.decode("utf-8")
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    return bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
+
+def create_access_token(user_id: str, email: str) -> str:
+    payload = {"sub": user_id, "email": email, "exp": datetime.now(timezone.utc) + timedelta(minutes=15), "type": "access"}
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+def create_refresh_token(user_id: str) -> str:
+    payload = {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "refresh"}
+    return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
+
+async def get_current_user(request: Request) -> dict:
+    token = request.cookies.get("access_token")
+    if not token:
+        auth_header = request.headers.get("Authorization", "")
+        if auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, get_jwt_secret(), algorithms=[JWT_ALGORITHM])
+        if payload.get("type") != "access":
+            raise HTTPException(status_code=401, detail="Invalid token type")
+        user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
+        if not user:
+            raise HTTPException(status_code=401, detail="User not found")
+        user["_id"] = str(user["_id"])
+        user.pop("password_hash", None)
+        return user
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+# Models
+class UserRegister(BaseModel):
+    username: str
+    email: EmailStr
+    password: str
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class UserResponse(BaseModel):
+    id: str
+    username: str
+    email: str
+    level: int
+    taler: int
+    created_at: str
+
+class FleecyResponse(BaseModel):
+    id: str
+    name: str
+    type: str
+    image_url: str
+    hunger: int
+    cleanliness: int
+    mood: int
+    owner_id: str
+    parent1_id: Optional[str] = None
+    parent2_id: Optional[str] = None
+    created_at: str
+
+class BreedRequest(BaseModel):
+    parent1_id: str
+    parent2_id: str
+    name: str
+
+class CareRequest(BaseModel):
+    action: str
+
+class ActivityResponse(BaseModel):
+    id: str
+    username: str
+    action_type: str
+    description: str
+    created_at: str
+
+class PlayerResponse(BaseModel):
+    username: str
+    level: int
+    fleecy_count: int
+
+# Auth endpoints
+@api_router.post("/auth/register")
+async def register(user: UserRegister, response: Response):
+    email_lower = user.email.lower()
+    existing = await db.users.find_one({"email": email_lower})
+    if existing:
+        raise HTTPException(status_code=400, detail="Email already registered")
     
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
-
-class StatusCheckCreate(BaseModel):
-    client_name: str
-
-# Add your routes to the router instead of directly to app
-@api_router.get("/")
-async def root():
-    return {"message": "Hello World"}
-
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.model_dump()
-    status_obj = StatusCheck(**status_dict)
+    existing_username = await db.users.find_one({"username": user.username})
+    if existing_username:
+        raise HTTPException(status_code=400, detail="Username already taken")
     
-    # Convert to dict and serialize datetime to ISO string for MongoDB
-    doc = status_obj.model_dump()
-    doc['timestamp'] = doc['timestamp'].isoformat()
+    password_hash = hash_password(user.password)
+    user_doc = {
+        "username": user.username,
+        "email": email_lower,
+        "password_hash": password_hash,
+        "level": 1,
+        "taler": 100,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    result = await db.users.insert_one(user_doc)
+    user_id = str(result.inserted_id)
     
-    _ = await db.status_checks.insert_one(doc)
-    return status_obj
+    # Create starter Fleecy
+    starter_fleecy = {
+        "name": "Starter Fleecy",
+        "type": "cyan_yellow",
+        "image_url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/390fcbb0ded7acd0a7eccaef2d9bfe3811c40a051bcd4fc0d105e49bbd3d6506.png",
+        "hunger": 100,
+        "cleanliness": 100,
+        "mood": 100,
+        "owner_id": user_id,
+        "parent1_id": None,
+        "parent2_id": None,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.fleecys.insert_one(starter_fleecy)
+    
+    access_token = create_access_token(user_id, email_lower)
+    refresh_token = create_refresh_token(user_id)
+    
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    
+    return {
+        "id": user_id,
+        "username": user.username,
+        "email": email_lower,
+        "level": 1,
+        "taler": 100,
+        "created_at": user_doc["created_at"]
+    }
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    # Exclude MongoDB's _id field from the query results
-    status_checks = await db.status_checks.find({}, {"_id": 0}).to_list(1000)
+@api_router.post("/auth/login")
+async def login(user: UserLogin, response: Response, request: Request):
+    email_lower = user.email.lower()
     
-    # Convert ISO string timestamps back to datetime objects
-    for check in status_checks:
-        if isinstance(check['timestamp'], str):
-            check['timestamp'] = datetime.fromisoformat(check['timestamp'])
+    # Brute force check
+    identifier = f"{request.client.host}:{email_lower}"
+    attempt_doc = await db.login_attempts.find_one({"identifier": identifier})
+    if attempt_doc and attempt_doc.get("count", 0) >= 5:
+        lockout_until = attempt_doc.get("lockout_until")
+        if lockout_until and lockout_until > datetime.now(timezone.utc):
+            raise HTTPException(status_code=429, detail="Too many failed attempts. Try again later.")
     
-    return status_checks
+    user_doc = await db.users.find_one({"email": email_lower})
+    if not user_doc or not verify_password(user.password, user_doc["password_hash"]):
+        # Increment failed attempts
+        if attempt_doc:
+            new_count = attempt_doc.get("count", 0) + 1
+            lockout = datetime.now(timezone.utc) + timedelta(minutes=15) if new_count >= 5 else None
+            await db.login_attempts.update_one(
+                {"identifier": identifier},
+                {"$set": {"count": new_count, "lockout_until": lockout}}
+            )
+        else:
+            await db.login_attempts.insert_one({
+                "identifier": identifier,
+                "count": 1,
+                "lockout_until": None
+            })
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    
+    # Clear failed attempts
+    await db.login_attempts.delete_one({"identifier": identifier})
+    
+    user_id = str(user_doc["_id"])
+    access_token = create_access_token(user_id, email_lower)
+    refresh_token = create_refresh_token(user_id)
+    
+    response.set_cookie(key="access_token", value=access_token, httponly=True, secure=False, samesite="lax", max_age=900, path="/")
+    response.set_cookie(key="refresh_token", value=refresh_token, httponly=True, secure=False, samesite="lax", max_age=604800, path="/")
+    
+    return {
+        "id": user_id,
+        "username": user_doc["username"],
+        "email": user_doc["email"],
+        "level": user_doc["level"],
+        "taler": user_doc["taler"],
+        "created_at": user_doc["created_at"]
+    }
 
-# Include the router in the main app
+@api_router.post("/auth/logout")
+async def logout(response: Response):
+    response.delete_cookie(key="access_token", path="/")
+    response.delete_cookie(key="refresh_token", path="/")
+    return {"message": "Logged out successfully"}
+
+@api_router.get("/auth/me")
+async def get_me(request: Request):
+    user = await get_current_user(request)
+    return user
+
+# Fleecy endpoints
+@api_router.get("/fleecys")
+async def get_fleecys(request: Request):
+    user = await get_current_user(request)
+    fleecys = await db.fleecys.find({"owner_id": user["id"]}, {"_id": 0}).to_list(100)
+    for fleecy in fleecys:
+        if "id" not in fleecy and "_id" in fleecy:
+            fleecy["id"] = str(fleecy["_id"])
+    return fleecys
+
+@api_router.post("/fleecys/breed")
+async def breed_fleecys(breed_req: BreedRequest, request: Request):
+    user = await get_current_user(request)
+    
+    # Verify ownership
+    parent1 = await db.fleecys.find_one({"_id": ObjectId(breed_req.parent1_id), "owner_id": user["id"]})
+    parent2 = await db.fleecys.find_one({"_id": ObjectId(breed_req.parent2_id), "owner_id": user["id"]})
+    
+    if not parent1 or not parent2:
+        raise HTTPException(status_code=404, detail="Parent Fleecys not found")
+    
+    if breed_req.parent1_id == breed_req.parent2_id:
+        raise HTTPException(status_code=400, detail="Cannot breed with itself")
+    
+    # Generate image using OpenAI
+    try:
+        image_gen = OpenAIImageGeneration(api_key=os.environ.get("EMERGENT_LLM_KEY"))
+        prompt = f"A cute, fluffy, colorful fantasy creature with traits from both cyan-yellow and pink-purple colors. The creature should be adorable, round, and have big expressive eyes. Digital art, vibrant colors, playful style."
+        images = await image_gen.generate_images(
+            prompt=prompt,
+            model="gpt-image-1",
+            number_of_images=1
+        )
+        
+        if images and len(images) > 0:
+            image_base64 = base64.b64encode(images[0]).decode('utf-8')
+            image_url = f"data:image/png;base64,{image_base64}"
+        else:
+            # Fallback image
+            image_url = "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/b50692ef866cc06e81f6ee71275f39b775190b6bfe68c12e213d7f864ebac392.png"
+    except Exception as e:
+        logging.error(f"Image generation failed: {e}")
+        image_url = "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/b50692ef866cc06e81f6ee71275f39b775190b6bfe68c12e213d7f864ebac392.png"
+    
+    # Create new Fleecy
+    new_fleecy = {
+        "name": breed_req.name,
+        "type": "bred",
+        "image_url": image_url,
+        "hunger": 100,
+        "cleanliness": 100,
+        "mood": 100,
+        "owner_id": user["id"],
+        "parent1_id": breed_req.parent1_id,
+        "parent2_id": breed_req.parent2_id,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    result = await db.fleecys.insert_one(new_fleecy)
+    new_fleecy["id"] = str(result.inserted_id)
+    new_fleecy.pop("_id", None)
+    
+    # Add activity
+    activity = {
+        "user_id": user["id"],
+        "username": user["username"],
+        "action_type": "breed",
+        "description": f"{user['username']} hat ein neues Fleecy gezüchtet: {breed_req.name}!",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.activities.insert_one(activity)
+    
+    # Update user taler and level
+    await db.users.update_one(
+        {"_id": ObjectId(user["id"])},
+        {"$inc": {"taler": 10, "level": 0}}
+    )
+    
+    return new_fleecy
+
+@api_router.put("/fleecys/{fleecy_id}/care")
+async def care_fleecy(fleecy_id: str, care_req: CareRequest, request: Request):
+    user = await get_current_user(request)
+    
+    fleecy = await db.fleecys.find_one({"_id": ObjectId(fleecy_id), "owner_id": user["id"]})
+    if not fleecy:
+        raise HTTPException(status_code=404, detail="Fleecy not found")
+    
+    updates = {}
+    action_text = ""
+    
+    if care_req.action == "feed":
+        updates["hunger"] = min(100, fleecy.get("hunger", 0) + 30)
+        action_text = "gefüttert"
+    elif care_req.action == "clean":
+        updates["cleanliness"] = min(100, fleecy.get("cleanliness", 0) + 30)
+        action_text = "gesäubert"
+    elif care_req.action == "pet":
+        updates["mood"] = min(100, fleecy.get("mood", 0) + 30)
+        action_text = "gestreichelt"
+    else:
+        raise HTTPException(status_code=400, detail="Invalid action")
+    
+    await db.fleecys.update_one({"_id": ObjectId(fleecy_id)}, {"$set": updates})
+    
+    # Add activity
+    activity = {
+        "user_id": user["id"],
+        "username": user["username"],
+        "action_type": "care",
+        "description": f"{user['username']} hat {fleecy['name']} {action_text}!",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.activities.insert_one(activity)
+    
+    updated_fleecy = await db.fleecys.find_one({"_id": ObjectId(fleecy_id)}, {"_id": 0})
+    updated_fleecy["id"] = fleecy_id
+    return updated_fleecy
+
+# Community endpoints
+@api_router.get("/community/players")
+async def get_players(request: Request):
+    await get_current_user(request)
+    users = await db.users.find({}, {"_id": 0, "username": 1, "level": 1}).to_list(50)
+    
+    players = []
+    for u in users:
+        fleecy_count = await db.fleecys.count_documents({"owner_id": u.get("id", "")})
+        players.append({
+            "username": u["username"],
+            "level": u.get("level", 1),
+            "fleecy_count": fleecy_count
+        })
+    
+    return players
+
+@api_router.get("/community/activities")
+async def get_activities(request: Request):
+    await get_current_user(request)
+    activities = await db.activities.find({}, {"_id": 0}).sort("created_at", -1).to_list(20)
+    for activity in activities:
+        if "id" not in activity and "_id" in activity:
+            activity["id"] = str(activity["_id"])
+    return activities
+
+# Property endpoint
+@api_router.get("/property")
+async def get_property(request: Request):
+    user = await get_current_user(request)
+    fleecy_count = await db.fleecys.count_documents({"owner_id": user["id"]})
+    return {
+        "owner": user["username"],
+        "land_size": max(1, fleecy_count // 3),
+        "fleecy_capacity": fleecy_count * 2,
+        "current_fleecys": fleecy_count
+    }
+
+# Include router
 app.include_router(api_router)
 
+# CORS
 app.add_middleware(
     CORSMiddleware,
+    allow_origins=[os.environ.get("FRONTEND_URL", "http://localhost:3000")],
     allow_credentials=True,
-    allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+# Startup event
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index("email", unique=True)
+    await db.users.create_index("username", unique=True)
+    await db.login_attempts.create_index("identifier")
+    
+    # Seed admin
+    admin_email = os.environ.get("ADMIN_EMAIL", "admin@fleecys.de")
+    admin_password = os.environ.get("ADMIN_PASSWORD", "FlauschAdmin2024!")
+    existing = await db.users.find_one({"email": admin_email})
+    if existing is None:
+        hashed = hash_password(admin_password)
+        await db.users.insert_one({
+            "username": "Admin",
+            "email": admin_email,
+            "password_hash": hashed,
+            "level": 99,
+            "taler": 999999,
+            "role": "admin",
+            "created_at": datetime.now(timezone.utc).isoformat()
+        })
+    elif not verify_password(admin_password, existing["password_hash"]):
+        await db.users.update_one(
+            {"email": admin_email},
+            {"$set": {"password_hash": hash_password(admin_password)}}
+        )
+    
+    # Write test credentials
+    Path("/app/memory").mkdir(exist_ok=True)
+    with open("/app/memory/test_credentials.md", "w") as f:
+        f.write("# Test Credentials\n\n")
+        f.write("## Admin Account\n")
+        f.write(f"Email: {admin_email}\n")
+        f.write(f"Password: {admin_password}\n")
+        f.write("Role: admin\n\n")
+        f.write("## Auth Endpoints\n")
+        f.write("- POST /api/auth/register\n")
+        f.write("- POST /api/auth/login\n")
+        f.write("- POST /api/auth/logout\n")
+        f.write("- GET /api/auth/me\n")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
     client.close()
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)

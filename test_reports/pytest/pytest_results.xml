@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="5" skipped="0" tests="13" time="2.142" timestamp="2026-05-27T22:07:11.447263+00:00" hostname="agent-env-63a3da9e-9cc2-41dc-9c61-31e891c5b22c"><testcase classname="backend.tests.test_fleecys_backend" name="test_register" time="0.435" /><testcase classname="backend.tests.test_fleecys_backend" name="test_register_duplicate_email" time="0.158" /><testcase classname="backend.tests.test_fleecys_backend" name="test_auth_me" time="0.053" /><testcase classname="backend.tests.test_fleecys_backend" name="test_login_invalid" time="0.387" /><testcase classname="backend.tests.test_fleecys_backend" name="test_login_valid" time="0.394" /><testcase classname="backend.tests.test_fleecys_backend" name="test_get_fleecys_has_starter" time="0.050"><failure message="AssertionError: Internal Server Error&#10;assert 500 == 200&#10; +  where 500 = &lt;Response [500]&gt;.status_code">backend/tests/test_fleecys_backend.py:68: in test_get_fleecys_has_starter
+    assert r.status_code == 200, r.text
+E   AssertionError: Internal Server Error
+E   assert 500 == 200
+E    +  where 500 = &lt;Response [500]&gt;.status_code</failure></testcase><testcase classname="backend.tests.test_fleecys_backend" name="test_care_fleecy" time="0.052"><failure message="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)">/root/.venv/lib/python3.11/site-packages/requests/models.py:1116: in json
+    return complexjson.loads(self.text, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:337: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:355: in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+E   json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+During handling of the above exception, another exception occurred:
+backend/tests/test_fleecys_backend.py:81: in test_care_fleecy
+    fleecys = r.json()
+              ^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/models.py:1120: in json
+    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+E   requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)</failure></testcase><testcase classname="backend.tests.test_fleecys_backend" name="test_community_players" time="0.055"><failure message="AssertionError: fleecy_count should be &gt;= 1, got 0&#10;assert 0 &gt;= 1">backend/tests/test_fleecys_backend.py:103: in test_community_players
+    assert found["fleecy_count"] &gt;= 1, f"fleecy_count should be &gt;= 1, got {found['fleecy_count']}"
+E   AssertionError: fleecy_count should be &gt;= 1, got 0
+E   assert 0 &gt;= 1</failure></testcase><testcase classname="backend.tests.test_fleecys_backend" name="test_community_activities" time="0.054" /><testcase classname="backend.tests.test_fleecys_backend" name="test_property" time="0.052"><failure message="AssertionError: Internal Server Error&#10;assert 500 == 200&#10; +  where 500 = &lt;Response [500]&gt;.status_code">backend/tests/test_fleecys_backend.py:115: in test_property
+    assert r.status_code == 200, r.text
+E   AssertionError: Internal Server Error
+E   assert 500 == 200
+E    +  where 500 = &lt;Response [500]&gt;.status_code</failure></testcase><testcase classname="backend.tests.test_fleecys_backend" name="test_breed_same_parent" time="0.051"><failure message="requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)">/root/.venv/lib/python3.11/site-packages/requests/models.py:1116: in json
+    return complexjson.loads(self.text, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/__init__.py:346: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:337: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/local/lib/python3.11/json/decoder.py:355: in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+E   json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+During handling of the above exception, another exception occurred:
+backend/tests/test_fleecys_backend.py:125: in test_breed_same_parent
+    fleecys = r.json()
+              ^^^^^^^^
+/root/.venv/lib/python3.11/site-packages/requests/models.py:1120: in json
+    raise RequestsJSONDecodeError(e.msg, e.doc, e.pos)
+E   requests.exceptions.JSONDecodeError: Expecting value: line 1 column 1 (char 0)</failure></testcase><testcase classname="backend.tests.test_fleecys_backend" name="test_logout" time="0.100" /><testcase classname="backend.tests.test_fleecys_backend" name="test_unauthenticated_access" time="0.145" /></testsuite></testsuites>

@@ -1,0 +1,52 @@
+{
+  "summary": "Backend pytest executed (13 tests, 8 passed, 5 failed). Critical bug: get_current_user returns user with stringified _id but no 'id' key, causing KeyError 500 in /api/fleecys, /api/property, /api/fleecys/breed, /api/fleecys/{id}/care. Landing page loads and looks great. Authenticated dashboard flow cannot work until backend fix is applied. Frontend deep testing skipped due to broken core APIs.",
+  "backend_issues": {
+    "critical": [
+      {"endpoint": "get_current_user (helper)", "issue": "Returns user dict with '_id' (stringified) but never sets 'id'. All endpoints accessing user['id'] crash with KeyError -> 500. Fix: in get_current_user add `user['id'] = user['_id']` (or rename) before returning.", "priority": "CRITICAL"},
+      {"endpoint": "GET /api/fleecys", "issue": "500 Internal Server Error due to KeyError 'id' on user. Also excludes _id in projection but never sets 'id' on fleecy dicts - frontend won't be able to identify fleecys for care/breeding even after fixing user.id. Fix: project _id, then set fleecy['id']=str(fleecy.pop('_id')).", "priority": "CRITICAL"},
+      {"endpoint": "GET /api/property", "issue": "500 Internal Server Error due to KeyError 'id' on user (count_documents with owner_id=user['id']).", "priority": "CRITICAL"},
+      {"endpoint": "POST /api/fleecys/breed", "issue": "Returns 500 due to user['id'] KeyError; also has no taler cost despite original spec (should cost taler, currently rewards 10 taler).", "priority": "CRITICAL"},
+      {"endpoint": "PUT /api/fleecys/{id}/care", "issue": "500 due to KeyError on user['id']. Care actions broken.", "priority": "CRITICAL"},
+      {"endpoint": "GET /api/community/players", "issue": "fleecy_count is always 0. Bug: queries users with projection {_id:0, username:1, level:1} then uses u.get('id','') which never exists. Must use user _id (str) when counting fleecys: owner_id=str(u['_id']).", "priority": "HIGH"}
+    ],
+    "minor": [
+      {"endpoint": "CORS / FRONTEND_URL", "issue": "backend/.env FRONTEND_URL=http://localhost:3000 but real frontend is https://fleecy-game.preview.emergentagent.com. Works via ingress same-origin currently but is fragile - set FRONTEND_URL to public URL."},
+      {"endpoint": "Activity feed", "issue": "Activities collection 'id' not set (_id excluded, id only set if _id present which it isn't after projection). Frontend may rely on key for list rendering."},
+      {"endpoint": "Image generation", "issue": "Stores image as full base64 data URL inside MongoDB - large documents (>1MB each). Consider storing to file/S3 and referencing URL."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Dashboard -> Meine Fleecys / Grundbesitz / Pflege / Zucht", "issue": "All blocked - backend returns 500 due to user['id'] KeyError. Cannot test in browser meaningfully until backend fix.", "affected_selectors": ["[data-testid] for fleecy gallery, property, breeding"]}
+    ],
+    "design_issues": [
+      {"screen": "Landing", "issues": ["Looks great - colorful, German UI, prominent CTA button present"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_fleecys_backend.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Fix get_current_user to set user['id'] = str(user['_id']) before returning (or rename _id->id consistently). This is the root cause of nearly all 500s.",
+    "Fix GET /api/fleecys to include id in response: project _id, then set fleecy['id']=str(fleecy.pop('_id')) on each.",
+    "Fix GET /api/community/players fleecy_count: use str(u['_id']) instead of u.get('id','') (and include _id in projection or remove projection).",
+    "Update FRONTEND_URL in backend/.env to the public preview URL; restart backend.",
+    "Set 'id' on activity items returned from /api/community/activities (currently 'id' never set due to projection exclusion).",
+    "After fix, re-run backend tests then proceed to full Playwright e2e (register -> dashboard -> care -> breed -> community -> logout)."
+  ],
+  "critical_code_review_comments": [
+    "get_current_user inconsistency between 'id' and '_id' is the single biggest defect; every protected endpoint relies on user['id'] that never exists.",
+    "/api/fleecys excludes _id without mapping to id - breaks frontend (cannot identify fleecys for care/breed).",
+    "Breeding endpoint always uses same hardcoded prompt regardless of parents' actual types - genetic variation is fake.",
+    "Activities feed doesn't expose any id - React keys will warn.",
+    "No taler cost / level-up logic - 'level: 0' increment in $inc is a no-op.",
+    "JWT secret committed in repo .env - acceptable for preview, but ensure rotated in production."
+  ],
+  "updated_files": ["/app/backend/tests/test_fleecys_backend.py (new)"],
+  "success_rate": {"backend": "62% (8/13)", "frontend": "landing-only verified"},
+  "test_credentials": "Admin: admin@fleecys.de / FlauschAdmin2024! (from /app/memory/test_credentials.md). Test user created during pytest: TEST_user_<ts>@example.com / TestPass123!",
+  "seed_data_creation": "Created test user via /api/auth/register (auto starter Fleecy). Did not run breeding test (slow image gen) and skipped because of backend 500 blockers.",
+  "retest_needed": true,
+  "main_agent_can_self_test": false,
+  "context_for_next_testing_agent": "After main agent fixes user['id'] in get_current_user + fleecy id mapping + community fleecy_count bug, rerun pytest /app/backend/tests/test_fleecys_backend.py (will create a new test user each run). Then write Playwright e2e: register on landing, verify redirect to /dashboard, navigate 4 bento cards, care actions, breeding with >=90s timeout for OpenAI image gen, community feed populated, logout returns to landing.",
+  "rca of the issue": "Root cause: get_current_user converts user['_id'] to str but stores it under key '_id', not 'id'. Six downstream endpoints reference user['id'] -> KeyError -> 500. Reproduction: register a user, then GET /api/fleecys with auth cookie -> 500. Mitigation: add 'user[\"id\"] = user[\"_id\"]' just after str conversion in get_current_user; also map fleecy _id->id in GET /api/fleecys; fix community/players to count via str(u['_id'])."
+}
