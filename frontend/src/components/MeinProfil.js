@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { Button } from './ui/button';
-import { Input } from './ui/input';
 import { Label } from './ui/label';
-import { User, Save, Trophy, Coins, Sparkles, Calendar } from 'lucide-react';
+import { User, Save, Trophy, Coins, Sparkles, Calendar, Upload, Camera } from 'lucide-react';
+import { Avatar } from './Avatar';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -13,13 +12,16 @@ const COLOR_PRESETS = [
   '#f59e0b', '#ef4444', '#06b6d4', '#8b5cf6'
 ];
 
-export const MeinProfil = () => {
+export const MeinProfil = ({ onUpdate }) => {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [bio, setBio] = useState('');
   const [favoriteColor, setFavoriteColor] = useState('#0ea5e9');
+  const [error, setError] = useState('');
+  const fileInputRef = useRef(null);
 
   useEffect(() => {
     loadProfile();
@@ -48,10 +50,46 @@ export const MeinProfil = () => {
       );
       setProfile({ ...profile, ...data });
       setEditing(false);
+      if (onUpdate) onUpdate();
     } catch (err) {
       console.error('Error saving profile:', err);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Bild ist zu groß (max. 5MB)');
+      return;
+    }
+
+    setError('');
+    setUploading(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const { data } = await axios.post(
+        `${API_URL}/api/profile/avatar`,
+        formData,
+        {
+          withCredentials: true,
+          headers: { 'Content-Type': 'multipart/form-data' }
+        }
+      );
+
+      setProfile({ ...profile, avatar_path: data.avatar_path });
+      if (onUpdate) onUpdate();
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Upload fehlgeschlagen');
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -68,12 +106,35 @@ export const MeinProfil = () => {
       {/* Profile Header */}
       <div className="bg-white rounded-3xl p-8 border-2 border-slate-200 shadow-lg">
         <div className="flex flex-col md:flex-row items-center gap-6">
-          <div
-            className="w-32 h-32 rounded-full flex items-center justify-center text-white font-fredoka font-black text-6xl shadow-xl"
-            style={{ background: `linear-gradient(135deg, ${favoriteColor}, ${favoriteColor}dd)` }}
-          >
-            {profile.username?.[0]?.toUpperCase()}
+          <div className="relative group">
+            <Avatar
+              avatarPath={profile.avatar_path}
+              username={profile.username}
+              color={favoriteColor}
+              size="xl"
+            />
+            <button
+              data-testid="upload-avatar-btn"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              className="absolute -bottom-1 -right-1 w-12 h-12 rounded-full bg-gradient-to-br from-sky-500 to-pink-500 flex items-center justify-center text-white shadow-lg hover:scale-110 transition-transform border-4 border-white"
+            >
+              {uploading ? (
+                <Upload className="w-5 h-5 animate-spin" />
+              ) : (
+                <Camera className="w-5 h-5" />
+              )}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              onChange={handleAvatarUpload}
+              className="hidden"
+              data-testid="avatar-file-input"
+            />
           </div>
+
           <div className="flex-1 text-center md:text-left">
             <h2 className="font-fredoka font-black text-4xl text-slate-900 mb-2">{profile.username}</h2>
             <div className="flex flex-wrap items-center justify-center md:justify-start gap-3">
@@ -94,6 +155,9 @@ export const MeinProfil = () => {
               <Calendar className="w-4 h-4" />
               Mitglied seit {new Date(profile.created_at).toLocaleDateString('de-DE')}
             </div>
+            {error && (
+              <div className="mt-3 text-red-600 font-nunito text-sm">{error}</div>
+            )}
           </div>
         </div>
       </div>
@@ -131,7 +195,7 @@ export const MeinProfil = () => {
               />
             </div>
             <div>
-              <Label className="font-nunito font-semibold mb-2 block">Lieblingsfarbe (Avatar)</Label>
+              <Label className="font-nunito font-semibold mb-2 block">Lieblingsfarbe (Avatar-Fallback)</Label>
               <div className="flex flex-wrap gap-3">
                 {COLOR_PRESETS.map((color) => (
                   <button

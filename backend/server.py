@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Response, Depends, UploadFile, File, Header, Query
 from fastapi.responses import JSONResponse
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -18,7 +18,10 @@ import bcrypt
 import jwt
 import secrets
 import base64
+import uuid
+import requests
 from emergentintegrations.llm.openai.image_generation import OpenAIImageGeneration
+from emergentintegrations.payments.stripe.checkout import StripeCheckout, CheckoutSessionResponse, CheckoutStatusResponse, CheckoutSessionRequest
 
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
@@ -384,6 +387,9 @@ async def get_player_fleecys(username: str, request: Request):
         "username": target_user["username"],
         "level": target_user.get("level", 1),
         "fleecy_count": len(fleecys),
+        "avatar_path": target_user.get("avatar_path", ""),
+        "favorite_color": target_user.get("favorite_color", "#0ea5e9"),
+        "bio": target_user.get("bio", ""),
         "fleecys": fleecys
     }
 
@@ -522,7 +528,9 @@ async def get_players(request: Request):
         players.append({
             "username": u["username"],
             "level": u.get("level", 1),
-            "fleecy_count": fleecy_count
+            "fleecy_count": fleecy_count,
+            "avatar_path": u.get("avatar_path", ""),
+            "favorite_color": u.get("favorite_color", "#0ea5e9")
         })
     
     return players
@@ -531,8 +539,15 @@ async def get_players(request: Request):
 async def get_activities(request: Request):
     await get_current_user(request)
     activities = await db.activities.find({}).sort("created_at", -1).to_list(20)
+    
+    # Get usernames -> avatar mapping
+    usernames = list(set([a.get("username", "") for a in activities if a.get("username")]))
+    users = await db.users.find({"username": {"$in": usernames}}).to_list(100)
+    avatar_map = {u["username"]: u.get("avatar_path", "") for u in users}
+    
     for activity in activities:
         activity["id"] = str(activity.pop("_id"))
+        activity["avatar_path"] = avatar_map.get(activity.get("username", ""), "")
     return activities
 
 # Property endpoint
@@ -704,9 +719,268 @@ async def get_profile(request: Request):
         "taler": user.get("taler", 0),
         "bio": user.get("bio", ""),
         "favorite_color": user.get("favorite_color", "#0ea5e9"),
+        "avatar_path": user.get("avatar_path", ""),
         "fleecy_count": fleecy_count,
         "created_at": user.get("created_at", "")
     }
+
+# ============= OBJECT STORAGE (Avatar Upload) =============
+STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
+EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
+APP_NAME = os.environ.get("APP_NAME", "fleecys")
+_storage_key = None
+
+def init_storage():
+    global _storage_key
+    if _storage_key:
+        return _storage_key
+    try:
+        resp = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": EMERGENT_KEY}, timeout=30)
+        resp.raise_for_status()
+        _storage_key = resp.json()["storage_key"]
+        return _storage_key
+    except Exception as e:
+        logging.error(f"Storage init failed: {e}")
+        return None
+
+def put_object(path: str, data: bytes, content_type: str) -> dict:
+    key = init_storage()
+    if not key:
+        raise Exception("Storage not initialized")
+    resp = requests.put(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key, "Content-Type": content_type},
+        data=data, timeout=120
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+def get_object(path: str):
+    key = init_storage()
+    if not key:
+        raise Exception("Storage not initialized")
+    resp = requests.get(
+        f"{STORAGE_URL}/objects/{path}",
+        headers={"X-Storage-Key": key}, timeout=60
+    )
+    resp.raise_for_status()
+    return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
+
+ALLOWED_AVATAR_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+MAX_AVATAR_SIZE = 5 * 1024 * 1024  # 5MB
+
+@api_router.post("/profile/avatar")
+async def upload_avatar(request: Request, file: UploadFile = File(...)):
+    user = await get_current_user(request)
+    
+    if file.content_type not in ALLOWED_AVATAR_TYPES:
+        raise HTTPException(status_code=400, detail="Nur JPG, PNG, WebP oder GIF Bilder erlaubt")
+    
+    data = await file.read()
+    if len(data) > MAX_AVATAR_SIZE:
+        raise HTTPException(status_code=400, detail="Bild ist zu groß (max 5MB)")
+    
+    ext = file.filename.split(".")[-1].lower() if "." in file.filename else "png"
+    if ext not in ["jpg", "jpeg", "png", "webp", "gif"]:
+        ext = "png"
+    
+    path = f"{APP_NAME}/avatars/{user['id']}/{uuid.uuid4()}.{ext}"
+    
+    try:
+        result = put_object(path, data, file.content_type)
+    except Exception as e:
+        logging.error(f"Avatar upload failed: {e}")
+        raise HTTPException(status_code=500, detail="Upload fehlgeschlagen")
+    
+    # Update user profile
+    await db.users.update_one(
+        {"_id": ObjectId(user["id"])},
+        {"$set": {"avatar_path": result["path"], "avatar_content_type": file.content_type}}
+    )
+    
+    return {"avatar_path": result["path"], "url": f"/api/files/{result['path']}"}
+
+@api_router.get("/files/{path:path}")
+async def download_file(path: str, request: Request):
+    # Avatars are public (anyone logged in can see them)
+    await get_current_user(request)
+    
+    try:
+        data, content_type = get_object(path)
+    except Exception as e:
+        logging.error(f"Download failed for {path}: {e}")
+        raise HTTPException(status_code=404, detail="Datei nicht gefunden")
+    
+    return Response(content=data, media_type=content_type)
+
+# ============= STRIPE PREMIUM PAYMENTS =============
+TALER_PACKAGES = {
+    "small": {"taler": 500, "price_eur": 1.99, "name": "Flausch-Paket", "description": "500 Taler"},
+    "medium": {"taler": 1500, "price_eur": 4.99, "name": "Kuschel-Paket", "description": "1.500 Taler + 100 Bonus"},
+    "large": {"taler": 5000, "price_eur": 14.99, "name": "Premium-Paket", "description": "5.000 Taler + 500 Bonus"},
+    "mega": {"taler": 15000, "price_eur": 39.99, "name": "Mega-Paket", "description": "15.000 Taler + 2.000 Bonus"},
+}
+
+class CheckoutRequest(BaseModel):
+    package_id: str
+    origin_url: str
+
+@api_router.get("/payments/packages")
+async def get_packages():
+    return TALER_PACKAGES
+
+@api_router.post("/payments/checkout/session")
+async def create_checkout(req: CheckoutRequest, request: Request):
+    user = await get_current_user(request)
+    
+    if req.package_id not in TALER_PACKAGES:
+        raise HTTPException(status_code=400, detail="Ungültiges Paket")
+    
+    package = TALER_PACKAGES[req.package_id]
+    amount = float(package["price_eur"])
+    
+    api_key = os.environ.get("STRIPE_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=500, detail="Stripe nicht konfiguriert")
+    
+    host_url = str(request.base_url).rstrip('/')
+    webhook_url = f"{host_url}/api/webhook/stripe"
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url=webhook_url)
+    
+    success_url = f"{req.origin_url}/dashboard?session_id={{CHECKOUT_SESSION_ID}}"
+    cancel_url = f"{req.origin_url}/dashboard"
+    
+    metadata = {
+        "user_id": user["id"],
+        "username": user["username"],
+        "package_id": req.package_id,
+        "taler": str(package["taler"])
+    }
+    
+    checkout_request = CheckoutSessionRequest(
+        amount=amount,
+        currency="eur",
+        success_url=success_url,
+        cancel_url=cancel_url,
+        metadata=metadata
+    )
+    
+    session = await stripe_checkout.create_checkout_session(checkout_request)
+    
+    # Create transaction record
+    await db.payment_transactions.insert_one({
+        "session_id": session.session_id,
+        "user_id": user["id"],
+        "username": user["username"],
+        "package_id": req.package_id,
+        "amount": amount,
+        "currency": "eur",
+        "taler": package["taler"],
+        "payment_status": "pending",
+        "status": "initiated",
+        "metadata": metadata,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    })
+    
+    return {"url": session.url, "session_id": session.session_id}
+
+@api_router.get("/payments/checkout/status/{session_id}")
+async def get_payment_status(session_id: str, request: Request):
+    user = await get_current_user(request)
+    
+    # Find transaction
+    transaction = await db.payment_transactions.find_one({"session_id": session_id})
+    if not transaction:
+        raise HTTPException(status_code=404, detail="Transaction nicht gefunden")
+    
+    if transaction["user_id"] != user["id"]:
+        raise HTTPException(status_code=403, detail="Nicht erlaubt")
+    
+    # If already processed, return cached
+    if transaction.get("status") == "completed":
+        return {
+            "status": "complete",
+            "payment_status": "paid",
+            "amount_total": int(transaction["amount"] * 100),
+            "currency": transaction["currency"],
+            "taler_added": transaction["taler"]
+        }
+    
+    api_key = os.environ.get("STRIPE_API_KEY")
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url="")
+    
+    checkout_status: CheckoutStatusResponse = await stripe_checkout.get_checkout_status(session_id)
+    
+    # Update transaction
+    new_status = "completed" if checkout_status.payment_status == "paid" else checkout_status.status
+    
+    if checkout_status.payment_status == "paid" and transaction.get("status") != "completed":
+        # Add taler to user (only once!)
+        await db.users.update_one(
+            {"_id": ObjectId(user["id"])},
+            {"$inc": {"taler": transaction["taler"]}}
+        )
+        
+        # Add activity
+        await db.activities.insert_one({
+            "user_id": user["id"],
+            "username": user["username"],
+            "action_type": "purchase",
+            "description": f"{user['username']} hat {transaction['taler']} Taler gekauft! 💰",
+            "created_at": datetime.now(timezone.utc).isoformat()
+        })
+    
+    await db.payment_transactions.update_one(
+        {"session_id": session_id},
+        {"$set": {
+            "status": new_status,
+            "payment_status": checkout_status.payment_status,
+            "updated_at": datetime.now(timezone.utc).isoformat()
+        }}
+    )
+    
+    return {
+        "status": checkout_status.status,
+        "payment_status": checkout_status.payment_status,
+        "amount_total": checkout_status.amount_total,
+        "currency": checkout_status.currency,
+        "taler_added": transaction["taler"] if checkout_status.payment_status == "paid" else 0
+    }
+
+@api_router.post("/webhook/stripe")
+async def stripe_webhook(request: Request):
+    api_key = os.environ.get("STRIPE_API_KEY")
+    stripe_checkout = StripeCheckout(api_key=api_key, webhook_url="")
+    
+    body = await request.body()
+    signature = request.headers.get("Stripe-Signature", "")
+    
+    try:
+        webhook_response = await stripe_checkout.handle_webhook(body, signature)
+        
+        if webhook_response.event_type == "checkout.session.completed":
+            session_id = webhook_response.session_id
+            transaction = await db.payment_transactions.find_one({"session_id": session_id})
+            
+            if transaction and transaction.get("status") != "completed":
+                await db.users.update_one(
+                    {"_id": ObjectId(transaction["user_id"])},
+                    {"$inc": {"taler": transaction["taler"]}}
+                )
+                
+                await db.payment_transactions.update_one(
+                    {"session_id": session_id},
+                    {"$set": {
+                        "status": "completed",
+                        "payment_status": "paid",
+                        "updated_at": datetime.now(timezone.utc).isoformat()
+                    }}
+                )
+        
+        return {"status": "ok"}
+    except Exception as e:
+        logging.error(f"Webhook error: {e}")
+        return {"status": "error"}
 
 # Include router
 app.include_router(api_router)
@@ -726,6 +1000,13 @@ async def startup():
     await db.users.create_index("email", unique=True)
     await db.users.create_index("username", unique=True)
     await db.login_attempts.create_index("identifier")
+    
+    # Initialize object storage
+    try:
+        init_storage()
+        logging.info("Storage initialized")
+    except Exception as e:
+        logging.error(f"Storage init failed: {e}")
     
     # Seed admin
     admin_email = os.environ.get("ADMIN_EMAIL", "admin@fleecys.de")

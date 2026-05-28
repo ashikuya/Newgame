@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import axios from 'axios';
 import { Users, TrendingUp, Sparkles, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
+import { Avatar } from './Avatar';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -86,9 +87,12 @@ export const CommunityPanel = () => {
                   className="bg-white rounded-2xl p-4 border-2 border-slate-100 hover:border-sky-300 hover:bg-sky-50 transition-all cursor-pointer"
                 >
                   <div className="flex items-start gap-3">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-br from-sky-400 to-pink-400 flex items-center justify-center text-white font-bold">
-                      {activity.username?.[0]?.toUpperCase() || '?'}
-                    </div>
+                    <Avatar
+                      avatarPath={activity.avatar_path}
+                      username={activity.username}
+                      color="#0ea5e9"
+                      size="sm"
+                    />
                     <div className="flex-1">
                       <p className="font-nunito text-slate-700">{activity.description}</p>
                       <p className="font-nunito text-xs text-slate-400 mt-1">
@@ -127,9 +131,12 @@ export const CommunityPanel = () => {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3">
-                      <div className="w-12 h-12 rounded-full bg-gradient-to-br from-yellow-400 to-orange-400 flex items-center justify-center text-white font-bold text-lg">
-                        {player.username?.[0]?.toUpperCase() || '?'}
-                      </div>
+                      <Avatar
+                        avatarPath={player.avatar_path}
+                        username={player.username}
+                        color={player.favorite_color || '#f59e0b'}
+                        size="md"
+                      />
                       <div>
                         <div className="font-nunito font-bold text-slate-900">{player.username}</div>
                         <div className="font-nunito text-sm text-slate-500">
@@ -167,14 +174,20 @@ export const CommunityPanel = () => {
           {playerProfile && (
             <div className="space-y-6">
               <div className="flex items-center justify-center gap-6 bg-gradient-to-r from-sky-50 to-pink-50 rounded-3xl p-6">
-                <div className="w-20 h-20 rounded-full bg-gradient-to-br from-yellow-400 to-orange-400 flex items-center justify-center text-white font-bold text-3xl">
-                  {playerProfile.username?.[0]?.toUpperCase()}
-                </div>
+                <Avatar
+                  avatarPath={playerProfile.avatar_path}
+                  username={playerProfile.username}
+                  color={playerProfile.favorite_color || '#f59e0b'}
+                  size="lg"
+                />
                 <div>
                   <div className="font-fredoka font-bold text-2xl text-slate-900">{playerProfile.username}</div>
                   <div className="font-nunito text-slate-600">
                     Level {playerProfile.level} • {playerProfile.fleecy_count} Fleecys
                   </div>
+                  {playerProfile.bio && (
+                    <div className="font-nunito text-sm text-slate-500 mt-1 italic">{playerProfile.bio}</div>
+                  )}
                 </div>
               </div>
 

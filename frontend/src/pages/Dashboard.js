@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
@@ -14,6 +15,8 @@ import { EggShop } from '../components/EggShop';
 import { MeinHof } from '../components/MeinHof';
 import { SchwarzesBrett } from '../components/SchwarzesBrett';
 import { MeinProfil } from '../components/MeinProfil';
+import { Premium } from '../components/Premium';
+import { Avatar } from '../components/Avatar';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -30,15 +33,18 @@ const MENU_ITEMS = [
 
 export const Dashboard = () => {
   const { user, logout, refetchUser } = useAuth();
-  const [activeView, setActiveView] = useState('hof');
+  const [searchParams] = useSearchParams();
+  const [activeView, setActiveView] = useState(searchParams.get('session_id') ? 'premium' : 'hof');
   const [fleecys, setFleecys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [property, setProperty] = useState(null);
+  const [profileData, setProfileData] = useState(null);
   const [onlineCount] = useState(Math.floor(Math.random() * 15) + 5);
 
   useEffect(() => {
     loadFleecys();
     loadProperty();
+    loadProfile();
   }, []);
 
   const loadFleecys = async () => {
@@ -61,8 +67,17 @@ export const Dashboard = () => {
     }
   };
 
+  const loadProfile = async () => {
+    try {
+      const { data } = await axios.get(`${API_URL}/api/profile`, { withCredentials: true });
+      setProfileData(data);
+    } catch (error) {
+      console.error('Error loading profile:', error);
+    }
+  };
+
   const handleRefresh = async () => {
-    await Promise.all([loadFleecys(), loadProperty(), refetchUser()]);
+    await Promise.all([loadFleecys(), loadProperty(), loadProfile(), refetchUser()]);
   };
 
   return (
@@ -106,8 +121,13 @@ export const Dashboard = () => {
 
             {/* User & Logout */}
             <div className="flex items-center gap-3">
-              <div className="bg-white rounded-full px-4 py-2 border-2 border-sky-300 flex items-center gap-2 shadow-sm">
-                <User className="w-5 h-5 text-sky-500" />
+              <div className="bg-white rounded-full pl-2 pr-4 py-1 border-2 border-sky-300 flex items-center gap-2 shadow-sm">
+                <Avatar
+                  avatarPath={profileData?.avatar_path}
+                  username={user?.username}
+                  color={profileData?.favorite_color || '#0ea5e9'}
+                  size="sm"
+                />
                 <span className="font-nunito font-bold text-slate-700">{user?.username}</span>
               </div>
               <Button
@@ -158,7 +178,12 @@ export const Dashboard = () => {
               {/* Premium Button */}
               <div className="mt-4 pt-4 border-t-2 border-slate-100">
                 <button
-                  className="w-full bg-gradient-to-r from-yellow-400 via-amber-400 to-orange-400 text-white rounded-2xl py-3 font-fredoka font-bold shadow-md hover:shadow-lg transition-all hover:scale-105"
+                  onClick={() => setActiveView('premium')}
+                  className={`w-full rounded-2xl py-3 font-fredoka font-bold shadow-md hover:shadow-lg transition-all hover:scale-105 ${
+                    activeView === 'premium'
+                      ? 'bg-gradient-to-r from-yellow-500 via-amber-500 to-orange-500 text-white ring-4 ring-amber-300'
+                      : 'bg-gradient-to-r from-yellow-400 via-amber-400 to-orange-400 text-white'
+                  }`}
                   data-testid="premium-btn"
                 >
                   <Crown className="w-5 h-5 inline mr-2" />
@@ -193,7 +218,8 @@ export const Dashboard = () => {
                 )}
                 {activeView === 'community' && <CommunityPanel />}
                 {activeView === 'brett' && <SchwarzesBrett />}
-                {activeView === 'profil' && <MeinProfil />}
+                {activeView === 'profil' && <MeinProfil onUpdate={loadProfile} />}
+                {activeView === 'premium' && <Premium onRefresh={handleRefresh} />}
               </motion.div>
             </AnimatePresence>
           </main>
