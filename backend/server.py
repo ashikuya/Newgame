@@ -149,9 +149,9 @@ async def register(user: UserRegister, response: Response):
     result = await db.users.insert_one(user_doc)
     user_id = str(result.inserted_id)
     
-    # Create starter Fleecy
-    starter_fleecy = {
-        "name": "Starter Fleecy",
+    # Create starter Fleecys (2 different ones so user can breed immediately)
+    starter_fleecy1 = {
+        "name": "Sonnenfussel",
         "type": "cyan_yellow",
         "image_url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/390fcbb0ded7acd0a7eccaef2d9bfe3811c40a051bcd4fc0d105e49bbd3d6506.png",
         "hunger": 100,
@@ -162,7 +162,19 @@ async def register(user: UserRegister, response: Response):
         "parent2_id": None,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
-    await db.fleecys.insert_one(starter_fleecy)
+    starter_fleecy2 = {
+        "name": "Beerenflausch",
+        "type": "pink_purple",
+        "image_url": "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/b50692ef866cc06e81f6ee71275f39b775190b6bfe68c12e213d7f864ebac392.png",
+        "hunger": 100,
+        "cleanliness": 100,
+        "mood": 100,
+        "owner_id": user_id,
+        "parent1_id": None,
+        "parent2_id": None,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.fleecys.insert_many([starter_fleecy1, starter_fleecy2])
     
     access_token = create_access_token(user_id, email_lower)
     refresh_token = create_refresh_token(user_id)

@@ -93,10 +93,10 @@ export const Dashboard = () => {
             onClick={() => setActiveView('gallery')}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className={`glass-card rounded-3xl p-6 text-center transition-all ${
+            className={`rounded-3xl p-6 text-center transition-all border-2 ${
               activeView === 'gallery'
-                ? 'bg-gradient-to-br from-sky-400 to-sky-500 text-white border-sky-500'
-                : 'hover:bg-white/90'
+                ? 'bg-gradient-to-br from-sky-400 to-sky-500 text-white border-sky-500 shadow-xl'
+                : 'glass-card hover:bg-white/95 text-slate-700'
             }`}
           >
             <Sparkles className="w-8 h-8 mx-auto mb-2" />
@@ -108,10 +108,10 @@ export const Dashboard = () => {
             onClick={() => setActiveView('breed')}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className={`glass-card rounded-3xl p-6 text-center transition-all ${
+            className={`rounded-3xl p-6 text-center transition-all border-2 ${
               activeView === 'breed'
-                ? 'bg-gradient-to-br from-pink-400 to-pink-500 text-white border-pink-500'
-                : 'hover:bg-white/90'
+                ? 'bg-gradient-to-br from-pink-400 to-pink-500 text-white border-pink-500 shadow-xl'
+                : 'glass-card hover:bg-white/95 text-slate-700'
             }`}
           >
             <Heart className="w-8 h-8 mx-auto mb-2" />
@@ -123,10 +123,10 @@ export const Dashboard = () => {
             onClick={() => setActiveView('community')}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className={`glass-card rounded-3xl p-6 text-center transition-all ${
+            className={`rounded-3xl p-6 text-center transition-all border-2 ${
               activeView === 'community'
-                ? 'bg-gradient-to-br from-yellow-400 to-yellow-500 text-white border-yellow-500'
-                : 'hover:bg-white/90'
+                ? 'bg-gradient-to-br from-yellow-400 to-yellow-500 text-white border-yellow-500 shadow-xl'
+                : 'glass-card hover:bg-white/95 text-slate-700'
             }`}
           >
             <User className="w-8 h-8 mx-auto mb-2" />
@@ -138,10 +138,10 @@ export const Dashboard = () => {
             onClick={() => setActiveView('property')}
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            className={`glass-card rounded-3xl p-6 text-center transition-all ${
+            className={`rounded-3xl p-6 text-center transition-all border-2 ${
               activeView === 'property'
-                ? 'bg-gradient-to-br from-green-400 to-green-500 text-white border-green-500'
-                : 'hover:bg-white/90'
+                ? 'bg-gradient-to-br from-green-400 to-green-500 text-white border-green-500 shadow-xl'
+                : 'glass-card hover:bg-white/95 text-slate-700'
             }`}
           >
             <Trophy className="w-8 h-8 mx-auto mb-2" />

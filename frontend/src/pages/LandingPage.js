@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import { useAuth, formatApiErrorDetail } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -7,6 +8,8 @@ import { Label } from '../components/ui/label';
 import { Sparkles, Crown } from 'lucide-react';
 
 export const LandingPage = () => {
+  const navigate = useNavigate();
+  const { user, login, register } = useAuth();
   const [showAuth, setShowAuth] = useState(false);
   const [isLogin, setIsLogin] = useState(true);
   const [formData, setFormData] = useState({
@@ -16,7 +19,12 @@ export const LandingPage = () => {
   });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const { login, register } = useAuth();
+
+  useEffect(() => {
+    if (user && user !== false) {
+      navigate('/dashboard');
+    }
+  }, [user, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -29,6 +37,7 @@ export const LandingPage = () => {
       } else {
         await register(formData.username, formData.email, formData.password);
       }
+      navigate('/dashboard');
     } catch (err) {
       setError(formatApiErrorDetail(err.response?.data?.detail) || err.message);
     } finally {
