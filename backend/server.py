@@ -536,15 +536,176 @@ async def get_activities(request: Request):
     return activities
 
 # Property endpoint
+# Property/Hof Konstanten
+UPGRADE_COSTS = {
+    "wiese": 100,    # Wiese - für Fleecy Wachstum
+    "scheune": 200,  # Scheune - für Lagerung
+    "zaun": 150,     # Zaun - Schutz
+    "weg": 50,       # Weg - Verbindungen
+}
+
+class UpgradeRequest(BaseModel):
+    building: str
+
 @api_router.get("/property")
 async def get_property(request: Request):
     user = await get_current_user(request)
     fleecy_count = await db.fleecys.count_documents({"owner_id": user["id"]})
+    
+    # Get or create hof
+    hof = await db.hofs.find_one({"owner_id": user["id"]})
+    if not hof:
+        hof_doc = {
+            "owner_id": user["id"],
+            "wiese_level": 1,
+            "scheune_level": 1,
+            "zaun_level": 1,
+            "weg_level": 1,
+            "land_size": 100,  # base m²
+        }
+        await db.hofs.insert_one(hof_doc)
+        hof = hof_doc
+    
+    total_level = hof.get("wiese_level", 1) + hof.get("scheune_level", 1) + hof.get("zaun_level", 1) + hof.get("weg_level", 1)
+    land_size = 100 + (total_level - 4) * 25  # 100 base + 25m² per upgrade
+    free_land = max(0, land_size - fleecy_count * 5)
+    
     return {
         "owner": user["username"],
-        "land_size": max(1, fleecy_count // 3),
-        "fleecy_capacity": fleecy_count * 2,
-        "current_fleecys": fleecy_count
+        "land_size": land_size,
+        "free_land": free_land,
+        "fleecy_capacity": land_size // 5,
+        "current_fleecys": fleecy_count,
+        "wiese_level": hof.get("wiese_level", 1),
+        "scheune_level": hof.get("scheune_level", 1),
+        "zaun_level": hof.get("zaun_level", 1),
+        "weg_level": hof.get("weg_level", 1),
+        "upgrade_costs": UPGRADE_COSTS,
+    }
+
+@api_router.post("/property/upgrade")
+async def upgrade_building(req: UpgradeRequest, request: Request):
+    user = await get_current_user(request)
+    
+    if req.building not in UPGRADE_COSTS:
+        raise HTTPException(status_code=400, detail="Ungültiges Gebäude")
+    
+    hof = await db.hofs.find_one({"owner_id": user["id"]})
+    if not hof:
+        await db.hofs.insert_one({
+            "owner_id": user["id"],
+            "wiese_level": 1,
+            "scheune_level": 1,
+            "zaun_level": 1,
+            "weg_level": 1,
+            "land_size": 100,
+        })
+        hof = await db.hofs.find_one({"owner_id": user["id"]})
+    
+    current_level = hof.get(f"{req.building}_level", 1)
+    cost = UPGRADE_COSTS[req.building] * current_level
+    
+    if user["taler"] < cost:
+        raise HTTPException(status_code=400, detail=f"Nicht genug Taler! Du brauchst {cost} Taler.")
+    
+    await db.users.update_one(
+        {"_id": ObjectId(user["id"])},
+        {"$inc": {"taler": -cost}}
+    )
+    
+    await db.hofs.update_one(
+        {"owner_id": user["id"]},
+        {"$inc": {f"{req.building}_level": 1}}
+    )
+    
+    # Activity
+    building_names = {"wiese": "Wiese", "scheune": "Scheune", "zaun": "Zaun", "weg": "Weg"}
+    await db.activities.insert_one({
+        "user_id": user["id"],
+        "username": user["username"],
+        "action_type": "upgrade",
+        "description": f"{user['username']} hat {building_names[req.building]} auf Level {current_level + 1} ausgebaut!",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    })
+    
+    return {
+        "success": True,
+        "new_level": current_level + 1,
+        "cost_paid": cost
+    }
+
+# Schwarzes Brett (News/Announcements)
+@api_router.get("/board")
+async def get_board(request: Request):
+    await get_current_user(request)
+    posts = await db.board.find({}).sort("created_at", -1).to_list(50)
+    for post in posts:
+        post["id"] = str(post.pop("_id"))
+    return posts
+
+class BoardPostRequest(BaseModel):
+    title: str
+    content: str
+
+@api_router.post("/board")
+async def create_board_post(post_req: BoardPostRequest, request: Request):
+    user = await get_current_user(request)
+    
+    post = {
+        "user_id": user["id"],
+        "username": user["username"],
+        "title": post_req.title.strip()[:100],
+        "content": post_req.content.strip()[:1000],
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    result = await db.board.insert_one(post)
+    post["id"] = str(result.inserted_id)
+    post.pop("_id", None)
+    return post
+
+# Profil
+class ProfileUpdateRequest(BaseModel):
+    bio: Optional[str] = None
+    favorite_color: Optional[str] = None
+
+@api_router.put("/profile")
+async def update_profile(req: ProfileUpdateRequest, request: Request):
+    user = await get_current_user(request)
+    
+    updates = {}
+    if req.bio is not None:
+        updates["bio"] = req.bio.strip()[:500]
+    if req.favorite_color is not None:
+        updates["favorite_color"] = req.favorite_color
+    
+    if updates:
+        await db.users.update_one(
+            {"_id": ObjectId(user["id"])},
+            {"$set": updates}
+        )
+    
+    updated_user = await db.users.find_one({"_id": ObjectId(user["id"])})
+    return {
+        "username": updated_user["username"],
+        "level": updated_user.get("level", 1),
+        "taler": updated_user.get("taler", 0),
+        "bio": updated_user.get("bio", ""),
+        "favorite_color": updated_user.get("favorite_color", "#0ea5e9"),
+        "created_at": updated_user.get("created_at", "")
+    }
+
+@api_router.get("/profile")
+async def get_profile(request: Request):
+    user = await get_current_user(request)
+    fleecy_count = await db.fleecys.count_documents({"owner_id": user["id"]})
+    return {
+        "username": user["username"],
+        "level": user.get("level", 1),
+        "taler": user.get("taler", 0),
+        "bio": user.get("bio", ""),
+        "favorite_color": user.get("favorite_color", "#0ea5e9"),
+        "fleecy_count": fleecy_count,
+        "created_at": user.get("created_at", "")
     }
 
 # Include router

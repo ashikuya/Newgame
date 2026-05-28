@@ -3,30 +3,47 @@ import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
-import { LogOut, Sparkles, Heart, Droplet, Smile, User, Trophy, Coins, ShoppingBag } from 'lucide-react';
+import {
+  LogOut, Sparkles, Heart, User, Trophy, Coins, ShoppingBag,
+  Home, ScrollText, Crown, Users, Mail, Egg, Store
+} from 'lucide-react';
 import { FleecyGallery } from '../components/FleecyGallery';
 import { BreedingStation } from '../components/BreedingStation';
 import { CommunityPanel } from '../components/CommunityPanel';
-import { PropertyPanel } from '../components/PropertyPanel';
 import { EggShop } from '../components/EggShop';
+import { MeinHof } from '../components/MeinHof';
+import { SchwarzesBrett } from '../components/SchwarzesBrett';
+import { MeinProfil } from '../components/MeinProfil';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
+const MENU_ITEMS = [
+  { id: 'hof', label: 'Mein Hof', icon: Home, color: 'text-green-600' },
+  { id: 'gallery', label: 'Meine Fleecys', icon: Sparkles, color: 'text-sky-600' },
+  { id: 'breed', label: 'Fleecy ❤ Fleecy', icon: Heart, color: 'text-pink-600' },
+  { id: 'brutkasten', label: 'Brutkasten', icon: Egg, color: 'text-orange-600' },
+  { id: 'shop', label: 'Fleecy-Shop', icon: ShoppingBag, color: 'text-amber-600' },
+  { id: 'community', label: 'Dorf-Bewohner', icon: Users, color: 'text-purple-600' },
+  { id: 'brett', label: 'Schwarzes Brett', icon: ScrollText, color: 'text-amber-700' },
+  { id: 'profil', label: 'Mein Profil', icon: User, color: 'text-slate-600' },
+];
+
 export const Dashboard = () => {
   const { user, logout, refetchUser } = useAuth();
-  const [activeView, setActiveView] = useState('gallery');
+  const [activeView, setActiveView] = useState('hof');
   const [fleecys, setFleecys] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [property, setProperty] = useState(null);
+  const [onlineCount] = useState(Math.floor(Math.random() * 15) + 5);
 
   useEffect(() => {
     loadFleecys();
+    loadProperty();
   }, []);
 
   const loadFleecys = async () => {
     try {
-      const { data } = await axios.get(`${API_URL}/api/fleecys`, {
-        withCredentials: true
-      });
+      const { data } = await axios.get(`${API_URL}/api/fleecys`, { withCredentials: true });
       setFleecys(data);
     } catch (error) {
       console.error('Error loading fleecys:', error);
@@ -35,158 +52,193 @@ export const Dashboard = () => {
     }
   };
 
-  const handleBreedSuccess = async () => {
-    await loadFleecys();
-    await refetchUser();
+  const loadProperty = async () => {
+    try {
+      const { data } = await axios.get(`${API_URL}/api/property`, { withCredentials: true });
+      setProperty(data);
+    } catch (error) {
+      console.error('Error loading property:', error);
+    }
   };
 
-  const handleCareSuccess = async () => {
-    await loadFleecys();
+  const handleRefresh = async () => {
+    await Promise.all([loadFleecys(), loadProperty(), refetchUser()]);
   };
 
   return (
     <div className="game-background min-h-screen">
-      {/* Header */}
-      <div className="glass-card border-b-2 border-sky-200 sticky top-0 z-50">
-        <div className="max-w-7xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
+      {/* Top Header Bar - Original Style */}
+      <div className="bg-gradient-to-r from-amber-100 via-orange-100 to-pink-100 border-b-4 border-amber-300 shadow-md sticky top-0 z-50">
+        <div className="max-w-[1600px] mx-auto px-4 py-3">
+          <div className="flex items-center justify-between flex-wrap gap-3">
+            {/* Logo & Online */}
             <div className="flex items-center gap-4">
-              <h1 className="font-fredoka font-black text-3xl sm:text-4xl bg-gradient-to-r from-sky-500 to-pink-500 bg-clip-text text-transparent">
+              <h1 className="font-fredoka font-black text-3xl sm:text-4xl bg-gradient-to-r from-sky-500 via-pink-500 to-amber-500 bg-clip-text text-transparent">
                 Fleecys
               </h1>
+              <div data-testid="online-count" className="bg-white/80 backdrop-blur rounded-full px-3 py-1 border-2 border-green-300">
+                <span className="font-nunito text-xs font-bold text-green-700">🟢 {onlineCount} online</span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-4">
-              <div data-testid="user-stats" className="flex items-center gap-4 bg-white rounded-full px-6 py-2 border-2 border-sky-200">
-                <div className="flex items-center gap-2">
-                  <User className="w-5 h-5 text-sky-500" />
-                  <span className="font-nunito font-bold text-slate-700">{user?.username}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Trophy className="w-5 h-5 text-yellow-500" />
-                  <span className="font-nunito font-bold text-slate-700">Lvl {user?.level}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Coins className="w-5 h-5 text-amber-500" />
-                  <span className="font-nunito font-bold text-slate-700">{user?.taler}</span>
-                </div>
+            {/* Stats Bar - Like Original */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div data-testid="stat-taler" className="bg-white rounded-2xl px-4 py-2 border-2 border-amber-300 flex items-center gap-2 shadow-sm">
+                <Coins className="w-5 h-5 text-amber-500" />
+                <span className="font-fredoka font-bold text-amber-700">{user?.taler}</span>
+                <span className="font-nunito text-xs text-slate-500">Taler</span>
               </div>
+              <div data-testid="stat-land" className="bg-white rounded-2xl px-4 py-2 border-2 border-green-300 flex items-center gap-2 shadow-sm">
+                <Home className="w-5 h-5 text-green-500" />
+                <span className="font-fredoka font-bold text-green-700">{property?.free_land || 0}</span>
+                <span className="font-nunito text-xs text-slate-500">m² frei</span>
+              </div>
+              <div data-testid="stat-level" className="bg-white rounded-2xl px-4 py-2 border-2 border-yellow-300 flex items-center gap-2 shadow-sm">
+                <Trophy className="w-5 h-5 text-yellow-500" />
+                <span className="font-fredoka font-bold text-yellow-700">Lvl {user?.level}</span>
+              </div>
+              <div data-testid="stat-fleecys" className="bg-white rounded-2xl px-4 py-2 border-2 border-pink-300 flex items-center gap-2 shadow-sm">
+                <Sparkles className="w-5 h-5 text-pink-500" />
+                <span className="font-fredoka font-bold text-pink-700">{fleecys.length}</span>
+                <span className="font-nunito text-xs text-slate-500">Fleecys</span>
+              </div>
+            </div>
 
+            {/* User & Logout */}
+            <div className="flex items-center gap-3">
+              <div className="bg-white rounded-full px-4 py-2 border-2 border-sky-300 flex items-center gap-2 shadow-sm">
+                <User className="w-5 h-5 text-sky-500" />
+                <span className="font-nunito font-bold text-slate-700">{user?.username}</span>
+              </div>
               <Button
                 data-testid="logout-btn"
                 onClick={logout}
                 variant="outline"
-                className="rounded-full border-2 border-sky-300 hover:bg-sky-50"
+                size="sm"
+                className="rounded-full border-2 border-red-300 hover:bg-red-50 text-red-600"
               >
-                <LogOut className="w-5 h-5" />
+                <LogOut className="w-4 h-4" />
               </Button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="max-w-7xl mx-auto px-4 py-8">
-        {/* Navigation Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
-          <motion.button
-            data-testid="nav-gallery-btn"
-            onClick={() => setActiveView('gallery')}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={`rounded-3xl p-6 text-center transition-all border-2 ${
-              activeView === 'gallery'
-                ? 'bg-gradient-to-br from-sky-400 to-sky-500 text-white border-sky-500 shadow-xl'
-                : 'glass-card hover:bg-white/95 text-slate-700'
-            }`}
-          >
-            <Sparkles className="w-8 h-8 mx-auto mb-2" />
-            <div className="font-fredoka font-bold">Meine Fleecys</div>
-          </motion.button>
+      {/* Main Content - Sidebar + Content + Mini Gallery */}
+      <div className="max-w-[1600px] mx-auto px-4 py-6">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr_280px] gap-6">
+          {/* Left Sidebar - Menu */}
+          <aside className="lg:sticky lg:top-24 lg:self-start">
+            <div className="bg-white/95 backdrop-blur rounded-3xl p-4 border-2 border-slate-200 shadow-lg">
+              <div className="font-fredoka font-black text-lg text-slate-900 mb-3 px-2 flex items-center gap-2">
+                <span>🏘️</span> Fleecy-Dorf
+              </div>
+              <nav className="space-y-1">
+                {MENU_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeView === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      data-testid={`menu-${item.id}`}
+                      onClick={() => setActiveView(item.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl font-nunito font-semibold text-left transition-all ${
+                        isActive
+                          ? 'bg-gradient-to-r from-sky-100 to-pink-100 text-slate-900 border-2 border-sky-300 shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-100 border-2 border-transparent'
+                      }`}
+                    >
+                      <Icon className={`w-5 h-5 ${isActive ? item.color : 'text-slate-400'}`} />
+                      <span className="text-sm">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
 
-          <motion.button
-            data-testid="nav-shop-btn"
-            onClick={() => setActiveView('shop')}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={`rounded-3xl p-6 text-center transition-all border-2 ${
-              activeView === 'shop'
-                ? 'bg-gradient-to-br from-amber-400 to-orange-500 text-white border-amber-500 shadow-xl'
-                : 'glass-card hover:bg-white/95 text-slate-700'
-            }`}
-          >
-            <ShoppingBag className="w-8 h-8 mx-auto mb-2" />
-            <div className="font-fredoka font-bold">Ei-Shop</div>
-          </motion.button>
+              {/* Premium Button */}
+              <div className="mt-4 pt-4 border-t-2 border-slate-100">
+                <button
+                  className="w-full bg-gradient-to-r from-yellow-400 via-amber-400 to-orange-400 text-white rounded-2xl py-3 font-fredoka font-bold shadow-md hover:shadow-lg transition-all hover:scale-105"
+                  data-testid="premium-btn"
+                >
+                  <Crown className="w-5 h-5 inline mr-2" />
+                  Premium
+                </button>
+              </div>
+            </div>
+          </aside>
 
-          <motion.button
-            data-testid="nav-breed-btn"
-            onClick={() => setActiveView('breed')}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={`rounded-3xl p-6 text-center transition-all border-2 ${
-              activeView === 'breed'
-                ? 'bg-gradient-to-br from-pink-400 to-pink-500 text-white border-pink-500 shadow-xl'
-                : 'glass-card hover:bg-white/95 text-slate-700'
-            }`}
-          >
-            <Heart className="w-8 h-8 mx-auto mb-2" />
-            <div className="font-fredoka font-bold">Zuchtstation</div>
-          </motion.button>
+          {/* Main Content */}
+          <main className="min-h-[600px]">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeView}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.2 }}
+              >
+                {activeView === 'hof' && <MeinHof onRefresh={handleRefresh} />}
+                {activeView === 'gallery' && (
+                  <FleecyGallery fleecys={fleecys} onCareSuccess={handleRefresh} loading={loading} />
+                )}
+                {activeView === 'breed' && (
+                  <BreedingStation fleecys={fleecys} onBreedSuccess={handleRefresh} />
+                )}
+                {activeView === 'brutkasten' && (
+                  <EggShop user={user} onPurchase={handleRefresh} />
+                )}
+                {activeView === 'shop' && (
+                  <EggShop user={user} onPurchase={handleRefresh} />
+                )}
+                {activeView === 'community' && <CommunityPanel />}
+                {activeView === 'brett' && <SchwarzesBrett />}
+                {activeView === 'profil' && <MeinProfil />}
+              </motion.div>
+            </AnimatePresence>
+          </main>
 
-          <motion.button
-            data-testid="nav-community-btn"
-            onClick={() => setActiveView('community')}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={`rounded-3xl p-6 text-center transition-all border-2 ${
-              activeView === 'community'
-                ? 'bg-gradient-to-br from-yellow-400 to-yellow-500 text-white border-yellow-500 shadow-xl'
-                : 'glass-card hover:bg-white/95 text-slate-700'
-            }`}
-          >
-            <User className="w-8 h-8 mx-auto mb-2" />
-            <div className="font-fredoka font-bold">Community</div>
-          </motion.button>
+          {/* Right Sidebar - Mini Fleecy Gallery */}
+          <aside className="hidden lg:block lg:sticky lg:top-24 lg:self-start">
+            <div className="bg-white/95 backdrop-blur rounded-3xl p-4 border-2 border-slate-200 shadow-lg">
+              <div className="font-fredoka font-black text-lg text-slate-900 mb-3 px-2 flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <Sparkles className="w-5 h-5 text-pink-500" />
+                  Meine Fleecys
+                </span>
+                <span className="text-sm font-nunito text-slate-500">{fleecys.length}</span>
+              </div>
 
-          <motion.button
-            data-testid="nav-property-btn"
-            onClick={() => setActiveView('property')}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className={`rounded-3xl p-6 text-center transition-all border-2 ${
-              activeView === 'property'
-                ? 'bg-gradient-to-br from-green-400 to-green-500 text-white border-green-500 shadow-xl'
-                : 'glass-card hover:bg-white/95 text-slate-700'
-            }`}
-          >
-            <Trophy className="w-8 h-8 mx-auto mb-2" />
-            <div className="font-fredoka font-bold">Grundbesitz</div>
-          </motion.button>
+              {fleecys.length === 0 ? (
+                <div className="text-center py-8 text-slate-500 font-nunito text-sm">
+                  Noch keine Fleecys
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2 max-h-[600px] overflow-y-auto">
+                  {fleecys.map((fleecy, idx) => (
+                    <motion.button
+                      key={fleecy.id || idx}
+                      onClick={() => setActiveView('gallery')}
+                      whileHover={{ scale: 1.05 }}
+                      whileTap={{ scale: 0.95 }}
+                      data-testid={`mini-fleecy-${idx}`}
+                      className="bg-gradient-to-br from-sky-50 to-pink-50 rounded-xl overflow-hidden border-2 border-slate-200 hover:border-sky-300 transition-all"
+                    >
+                      <div className="aspect-square">
+                        <img src={fleecy.image_url} alt={fleecy.name} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="p-1.5">
+                        <div className="font-nunito font-bold text-xs truncate text-slate-700 text-center">
+                          {fleecy.name}
+                        </div>
+                      </div>
+                    </motion.button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </aside>
         </div>
-
-        {/* Active View Content */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeView}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            transition={{ duration: 0.3 }}
-          >
-            {activeView === 'gallery' && (
-              <FleecyGallery fleecys={fleecys} onCareSuccess={handleCareSuccess} loading={loading} />
-            )}
-            {activeView === 'shop' && (
-              <EggShop user={user} onPurchase={handleBreedSuccess} />
-            )}
-            {activeView === 'breed' && (
-              <BreedingStation fleecys={fleecys} onBreedSuccess={handleBreedSuccess} />
-            )}
-            {activeView === 'community' && <CommunityPanel />}
-            {activeView === 'property' && <PropertyPanel />}
-          </motion.div>
-        </AnimatePresence>
       </div>
     </div>
   );
