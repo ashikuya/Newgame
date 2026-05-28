@@ -3,11 +3,12 @@ import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import { useAuth } from '../contexts/AuthContext';
 import { Button } from '../components/ui/button';
-import { LogOut, Sparkles, Heart, Droplet, Smile, User, Trophy, Coins } from 'lucide-react';
+import { LogOut, Sparkles, Heart, Droplet, Smile, User, Trophy, Coins, ShoppingBag } from 'lucide-react';
 import { FleecyGallery } from '../components/FleecyGallery';
 import { BreedingStation } from '../components/BreedingStation';
 import { CommunityPanel } from '../components/CommunityPanel';
 import { PropertyPanel } from '../components/PropertyPanel';
+import { EggShop } from '../components/EggShop';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
 
@@ -87,7 +88,7 @@ export const Dashboard = () => {
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 py-8">
         {/* Navigation Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
           <motion.button
             data-testid="nav-gallery-btn"
             onClick={() => setActiveView('gallery')}
@@ -101,6 +102,21 @@ export const Dashboard = () => {
           >
             <Sparkles className="w-8 h-8 mx-auto mb-2" />
             <div className="font-fredoka font-bold">Meine Fleecys</div>
+          </motion.button>
+
+          <motion.button
+            data-testid="nav-shop-btn"
+            onClick={() => setActiveView('shop')}
+            whileHover={{ scale: 1.05 }}
+            whileTap={{ scale: 0.95 }}
+            className={`rounded-3xl p-6 text-center transition-all border-2 ${
+              activeView === 'shop'
+                ? 'bg-gradient-to-br from-amber-400 to-orange-500 text-white border-amber-500 shadow-xl'
+                : 'glass-card hover:bg-white/95 text-slate-700'
+            }`}
+          >
+            <ShoppingBag className="w-8 h-8 mx-auto mb-2" />
+            <div className="font-fredoka font-bold">Ei-Shop</div>
           </motion.button>
 
           <motion.button
@@ -160,6 +176,9 @@ export const Dashboard = () => {
           >
             {activeView === 'gallery' && (
               <FleecyGallery fleecys={fleecys} onCareSuccess={handleCareSuccess} loading={loading} />
+            )}
+            {activeView === 'shop' && (
+              <EggShop user={user} onPurchase={handleBreedSuccess} />
             )}
             {activeView === 'breed' && (
               <BreedingStation fleecys={fleecys} onBreedSuccess={handleBreedSuccess} />

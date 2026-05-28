@@ -143,7 +143,7 @@ async def register(user: UserRegister, response: Response):
         "email": email_lower,
         "password_hash": password_hash,
         "level": 1,
-        "taler": 100,
+        "taler": 250,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
     result = await db.users.insert_one(user_doc)
@@ -187,7 +187,7 @@ async def register(user: UserRegister, response: Response):
         "username": user.username,
         "email": email_lower,
         "level": 1,
-        "taler": 100,
+        "taler": 250,
         "created_at": user_doc["created_at"]
     }
 
@@ -367,6 +367,147 @@ async def care_fleecy(fleecy_id: str, care_req: CareRequest, request: Request):
     updated_fleecy = await db.fleecys.find_one({"_id": ObjectId(fleecy_id)})
     updated_fleecy["id"] = str(updated_fleecy.pop("_id"))
     return updated_fleecy
+
+@api_router.get("/community/players/{username}/fleecys")
+async def get_player_fleecys(username: str, request: Request):
+    await get_current_user(request)
+    target_user = await db.users.find_one({"username": username})
+    if not target_user:
+        raise HTTPException(status_code=404, detail="Player not found")
+    
+    target_user_id = str(target_user["_id"])
+    fleecys = await db.fleecys.find({"owner_id": target_user_id}).to_list(100)
+    for fleecy in fleecys:
+        fleecy["id"] = str(fleecy.pop("_id"))
+    
+    return {
+        "username": target_user["username"],
+        "level": target_user.get("level", 1),
+        "fleecy_count": len(fleecys),
+        "fleecys": fleecys
+    }
+
+# Egg Shop
+EGG_TYPES = {
+    "common": {
+        "id": "common",
+        "name": "Gewöhnliches Ei",
+        "price": 50,
+        "rarity": "Gewöhnlich",
+        "color": "#94a3b8",
+        "description": "Ein einfaches Ei mit einem niedlichen Fleecy",
+        "emoji": "🥚",
+        "prompt": "A cute, fluffy, simple fantasy creature with soft pastel colors, big expressive eyes. Adorable, round, friendly. Digital art, vibrant playful style, white background."
+    },
+    "rare": {
+        "id": "rare",
+        "name": "Seltenes Ei",
+        "price": 200,
+        "rarity": "Selten",
+        "color": "#3b82f6",
+        "description": "Ein magisches Ei mit besonderen Eigenschaften",
+        "emoji": "🪺",
+        "prompt": "A cute, fluffy fantasy creature with sparkles, magical effects, vibrant blue and purple colors, big expressive eyes, glittering features. Adorable, round, friendly. Digital art, vibrant playful style, white background."
+    },
+    "epic": {
+        "id": "epic",
+        "name": "Episches Ei",
+        "price": 500,
+        "rarity": "Episch",
+        "color": "#a855f7",
+        "description": "Ein außergewöhnliches Ei mit edlen Materialien",
+        "emoji": "💎",
+        "prompt": "An extraordinary cute fluffy fantasy creature with gemstone-like features, crystal patterns, golden accents, cosmic glow, big sparkling eyes. Majestic but adorable, round, friendly. Digital art, vibrant playful style, white background."
+    },
+    "legendary": {
+        "id": "legendary",
+        "name": "Legendäres Ei",
+        "price": 1000,
+        "rarity": "Legendär",
+        "color": "#f59e0b",
+        "description": "Ein legendäres Ei mit kosmischen Kräften",
+        "emoji": "🌟",
+        "prompt": "A majestic legendary cute fluffy fantasy creature with cosmic effects, rainbow aura, ethereal wings, golden crown-like features, glowing patterns, divine appearance, big magical eyes. Awe-inspiring but adorable. Digital art, vibrant playful style, white background."
+    }
+}
+
+class BuyEggRequest(BaseModel):
+    egg_type: str
+    name: str
+
+@api_router.get("/shop/eggs")
+async def get_eggs(request: Request):
+    await get_current_user(request)
+    return list(EGG_TYPES.values())
+
+@api_router.post("/shop/buy-egg")
+async def buy_egg(buy_req: BuyEggRequest, request: Request):
+    user = await get_current_user(request)
+    
+    if buy_req.egg_type not in EGG_TYPES:
+        raise HTTPException(status_code=400, detail="Ungültiger Ei-Typ")
+    
+    egg = EGG_TYPES[buy_req.egg_type]
+    
+    if user["taler"] < egg["price"]:
+        raise HTTPException(status_code=400, detail=f"Nicht genug Taler! Du brauchst {egg['price']} Taler.")
+    
+    if not buy_req.name or len(buy_req.name.strip()) == 0:
+        raise HTTPException(status_code=400, detail="Bitte gib einen Namen ein")
+    
+    # Generate image via OpenAI
+    try:
+        image_gen = OpenAIImageGeneration(api_key=os.environ.get("EMERGENT_LLM_KEY"))
+        images = await image_gen.generate_images(
+            prompt=egg["prompt"],
+            model="gpt-image-1",
+            number_of_images=1
+        )
+        
+        if images and len(images) > 0:
+            image_base64 = base64.b64encode(images[0]).decode('utf-8')
+            image_url = f"data:image/png;base64,{image_base64}"
+        else:
+            image_url = "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/390fcbb0ded7acd0a7eccaef2d9bfe3811c40a051bcd4fc0d105e49bbd3d6506.png"
+    except Exception as e:
+        logging.error(f"Image generation failed: {e}")
+        image_url = "https://static.prod-images.emergentagent.com/jobs/edc8dc0d-0f1d-48c3-a1e9-ed57339a7793/images/390fcbb0ded7acd0a7eccaef2d9bfe3811c40a051bcd4fc0d105e49bbd3d6506.png"
+    
+    # Deduct taler
+    await db.users.update_one(
+        {"_id": ObjectId(user["id"])},
+        {"$inc": {"taler": -egg["price"]}}
+    )
+    
+    # Create fleecy
+    new_fleecy = {
+        "name": buy_req.name.strip(),
+        "type": buy_req.egg_type,
+        "rarity": egg["rarity"],
+        "image_url": image_url,
+        "hunger": 100,
+        "cleanliness": 100,
+        "mood": 100,
+        "owner_id": user["id"],
+        "parent1_id": None,
+        "parent2_id": None,
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    result = await db.fleecys.insert_one(new_fleecy)
+    new_fleecy["id"] = str(result.inserted_id)
+    new_fleecy.pop("_id", None)
+    
+    # Add activity
+    activity = {
+        "user_id": user["id"],
+        "username": user["username"],
+        "action_type": "hatch",
+        "description": f"{user['username']} hat ein {egg['name']} ausgebrütet: {buy_req.name}!",
+        "created_at": datetime.now(timezone.utc).isoformat()
+    }
+    await db.activities.insert_one(activity)
+    
+    return new_fleecy
 
 # Community endpoints
 @api_router.get("/community/players")
