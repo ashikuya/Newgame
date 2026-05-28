@@ -65,7 +65,8 @@ async def get_current_user(request: Request) -> dict:
         user = await db.users.find_one({"_id": ObjectId(payload["sub"])})
         if not user:
             raise HTTPException(status_code=401, detail="User not found")
-        user["_id"] = str(user["_id"])
+        user["id"] = str(user["_id"])
+        user.pop("_id", None)
         user.pop("password_hash", None)
         return user
     except jwt.ExpiredSignatureError:
@@ -242,10 +243,9 @@ async def get_me(request: Request):
 @api_router.get("/fleecys")
 async def get_fleecys(request: Request):
     user = await get_current_user(request)
-    fleecys = await db.fleecys.find({"owner_id": user["id"]}, {"_id": 0}).to_list(100)
+    fleecys = await db.fleecys.find({"owner_id": user["id"]}).to_list(100)
     for fleecy in fleecys:
-        if "id" not in fleecy and "_id" in fleecy:
-            fleecy["id"] = str(fleecy["_id"])
+        fleecy["id"] = str(fleecy.pop("_id"))
     return fleecys
 
 @api_router.post("/fleecys/breed")
@@ -352,19 +352,20 @@ async def care_fleecy(fleecy_id: str, care_req: CareRequest, request: Request):
     }
     await db.activities.insert_one(activity)
     
-    updated_fleecy = await db.fleecys.find_one({"_id": ObjectId(fleecy_id)}, {"_id": 0})
-    updated_fleecy["id"] = fleecy_id
+    updated_fleecy = await db.fleecys.find_one({"_id": ObjectId(fleecy_id)})
+    updated_fleecy["id"] = str(updated_fleecy.pop("_id"))
     return updated_fleecy
 
 # Community endpoints
 @api_router.get("/community/players")
 async def get_players(request: Request):
     await get_current_user(request)
-    users = await db.users.find({}, {"_id": 0, "username": 1, "level": 1}).to_list(50)
+    users = await db.users.find({}).to_list(50)
     
     players = []
     for u in users:
-        fleecy_count = await db.fleecys.count_documents({"owner_id": u.get("id", "")})
+        user_id = str(u["_id"])
+        fleecy_count = await db.fleecys.count_documents({"owner_id": user_id})
         players.append({
             "username": u["username"],
             "level": u.get("level", 1),
@@ -376,10 +377,9 @@ async def get_players(request: Request):
 @api_router.get("/community/activities")
 async def get_activities(request: Request):
     await get_current_user(request)
-    activities = await db.activities.find({}, {"_id": 0}).sort("created_at", -1).to_list(20)
+    activities = await db.activities.find({}).sort("created_at", -1).to_list(20)
     for activity in activities:
-        if "id" not in activity and "_id" in activity:
-            activity["id"] = str(activity["_id"])
+        activity["id"] = str(activity.pop("_id"))
     return activities
 
 # Property endpoint
